@@ -27,6 +27,7 @@ enum class HomeAction() {
     Gallery,
     Previewer,
     Transform,
+    Vertical,
     Decoder,
 //    Pictures,
     Duplicate,
@@ -40,6 +41,7 @@ fun HomeBody(
     onGallery: () -> Unit,
     onPreviewer: () -> Unit,
     onTransform: () -> Unit,
+    onVertical: () -> Unit,
     onDecoder: () -> Unit,
     onDuplicate: () -> Unit,
 ) {
@@ -64,9 +66,9 @@ fun HomeBody(
                         HomeAction.Gallery -> onGallery()
                         HomeAction.Previewer -> onPreviewer()
                         HomeAction.Transform -> onTransform()
+                        HomeAction.Vertical -> onVertical()
                         HomeAction.Decoder -> onDecoder()
                         HomeAction.Duplicate -> onDuplicate()
-                        else -> {}
                     }
                 },
             )

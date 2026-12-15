@@ -52,6 +52,10 @@
             android:exported="true"
             android:theme="@style/Theme.ImageViewer.NoActionBar" />
         <activity
+            android:name=".page.VerticalActivity"
+            android:exported="true"
+            android:theme="@style/Theme.ImageViewer.NoActionBar" />
+        <activity
             android:name=".page.ZoomableActivity"
             android:exported="true"
             android:theme="@style/Theme.ImageViewer.NoActionBar" />

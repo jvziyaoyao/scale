@@ -34,6 +34,10 @@ class HomeActivity : BaseActivity() {
                     val intent = Intent(this, TransformActivity::class.java)
                     startActivity(intent)
                 },
+                onVertical = {
+                    val intent = Intent(this, VerticalActivity::class.java)
+                    startActivity(intent)
+                },
                 onDecoder = {
                     val intent = Intent(this, DecoderActivity::class.java)
                     startActivity(intent)

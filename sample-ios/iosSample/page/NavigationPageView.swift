@@ -58,6 +58,7 @@ enum Page: Hashable {
     case Gallery
     case Previewer
     case Transform
+    case Vertical
     case Decoder
     case Duplicate
 
@@ -78,6 +79,8 @@ enum Page: Hashable {
             PreviewerPageView()
         case .Transform:
             TransformPageView()
+        case .Vertical:
+            VerticalPageView()
         case .Decoder:
             DecoderPageView()
         case .Duplicate:
