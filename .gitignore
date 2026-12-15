@@ -8,6 +8,10 @@
 /.idea/workspace.xml
 /.idea/navEditor.xml
 /.idea/assetWizardSettings.xml
+/.idea/artifacts
+/.idea/deviceManager.xml
+/.idea/markdown.xml
+xcuserdata/
 .DS_Store
 /build
 /captures
