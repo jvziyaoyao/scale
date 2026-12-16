@@ -13,6 +13,7 @@ import com.jvziyaoyao.scale.sample.page.HomeBody
 import com.jvziyaoyao.scale.sample.page.HugeBody
 import com.jvziyaoyao.scale.sample.page.NormalBody
 import com.jvziyaoyao.scale.sample.page.PreviewerBody
+import com.jvziyaoyao.scale.sample.page.VerticalBody
 import com.jvziyaoyao.scale.sample.page.ZoomableBody
 import com.jvziyaoyao.scale.sample.ui.theme.ScaleSampleTheme
 import platform.UIKit.UIViewController
@@ -44,6 +45,7 @@ fun homeViewController(
     onGallery: () -> Unit,
     onPreviewer: () -> Unit,
     onTransform: () -> Unit,
+    onVertical: () -> Unit,
     onDecoder: () -> Unit,
     onDuplicate: () -> Unit,
 ) = getBaseViewController {
@@ -54,6 +56,7 @@ fun homeViewController(
         onGallery = onGallery,
         onPreviewer = onPreviewer,
         onTransform = onTransform,
+        onVertical = onVertical,
         onDecoder = onDecoder,
         onDuplicate = onDuplicate,
     )
@@ -83,6 +86,10 @@ fun previewerViewController() = getBaseViewController {
 
 fun transformViewController() = getBaseViewController {
     TransformBody()
+}
+
+fun verticalViewController() = getBaseViewController {
+    VerticalBody()
 }
 
 fun decoderViewController() = getBaseViewController {

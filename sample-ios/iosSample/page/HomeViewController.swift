@@ -35,6 +35,9 @@ struct HomePageView: View {
                     onTransform: {
                         navigationManager.next(page: .Transform)
                     },
+                    onVertical: {
+                        navigationManager.next(page: .Vertical)
+                    },
                     onDecoder: {
                         navigationManager.next(page: .Decoder)
                     },
@@ -121,6 +124,17 @@ struct DecoderPageView: View {
         ComposeSwiperView {
             ComposeView {
                 return ViewControllerKt.decoderViewController()
+            }
+        }
+    }
+}
+
+struct VerticalPageView: View {
+    @EnvironmentObject var navigationManager: NavigationManager
+    var body: some View {
+        ComposeSwiperView {
+            ComposeView {
+                return ViewControllerKt.verticalViewController()
             }
         }
     }

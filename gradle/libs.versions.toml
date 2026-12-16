@@ -25,7 +25,7 @@ skiko = "0.9.4.2"
 dokka = "1.9.20"
 kotlinx-coroutines = "1.10.2"
 
-scale = "1.1.1-beta.3"
+scale = "1.1.1-beta.4"
 
 [libraries]
 androidx-exif = "androidx.exifinterface:exifinterface:1.4.0"
