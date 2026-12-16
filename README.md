@@ -74,7 +74,7 @@ repositories {
     mavenCentral()
 }
 
-val version = "1.1.1-beta.3"
+val version = "1.1.1-beta.4"
 // 图片浏览库
 implementation("com.jvziyaoyao.scale:image-viewer:$version")
 // 大型图片支持（可选）

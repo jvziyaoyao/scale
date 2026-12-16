@@ -1,6 +1,9 @@
 # **Change Log**
 All notable changes to this project will be documented in this file.
 
+## 1.1.1-beta.4 (Dec 16, 2026)
+- Fix: 修复 ZoomableView 在高版本 Compose 下的单击/双击/长按手势判定问题;
+
 ## 1.1.1-beta.3 (Nov 22, 2025)
 - Fix: Maven包添加Desktop Target;
 - Fix: KotlinDateTime升级至0.7.1;
