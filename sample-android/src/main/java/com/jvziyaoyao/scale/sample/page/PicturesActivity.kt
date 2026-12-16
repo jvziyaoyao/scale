@@ -44,7 +44,6 @@ import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
 import com.jvziyaoyao.scale.image.previewer.ImagePreviewer
 import com.jvziyaoyao.scale.image.sampling.SamplingDecoder
-import com.jvziyaoyao.scale.image.sampling.createSamplingDecoder
 import com.jvziyaoyao.scale.image.sampling.samplingProcessorPair
 import com.jvziyaoyao.scale.image.viewer.AnyComposable
 import com.jvziyaoyao.scale.image.viewer.ModelProcessor
