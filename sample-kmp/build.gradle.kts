@@ -31,9 +31,12 @@ kotlin {
     sourceSets {
         commonMain {
             dependencies {
-                implementation(project(":scale-image-viewer"))
-                implementation(project(":scale-zoomable-view"))
-                implementation(project(":scale-sampling-decoder"))
+//                implementation(project(":scale-image-viewer"))
+//                implementation(project(":scale-zoomable-view"))
+//                implementation(project(":scale-sampling-decoder"))
+                implementation(libs.scale.image.viewer)
+                implementation(libs.scale.zoomable.view)
+                implementation(libs.scale.sampling.decoder)
 
                 implementation(compose.materialIconsExtended)
 
