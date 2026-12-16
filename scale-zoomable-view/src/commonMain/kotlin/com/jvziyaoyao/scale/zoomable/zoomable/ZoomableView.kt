@@ -7,14 +7,15 @@ import androidx.compose.foundation.gestures.calculateCentroidSize
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateRotation
 import androidx.compose.foundation.gestures.calculateZoom
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -23,15 +24,14 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.util.fastAny
-import com.jvziyaoyao.scale.zoomable.util.getMilliseconds
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.MainScope
-import kotlinx.coroutines.cancel
+import androidx.compose.ui.input.pointer.isOutOfBounds
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.PI
@@ -80,6 +80,7 @@ fun ZoomableView(
 ) {
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
+    val currentDetectGesture by rememberUpdatedState(detectGesture)
     state.apply {
         BoxWithConstraints(
             modifier = modifier
@@ -87,13 +88,11 @@ fun ZoomableView(
                 .graphicsLayer {
                     clip = boundClip
                 }
-                .pointerInput(state, detectGesture) {
-                    detectTapGestures(onLongPress = { detectGesture.onLongPress(it) })
-                }
-                .pointerInput(state, detectGesture) {
+                .pointerInput(state) {
                     detectTransformGestures(
-                        onTap = { detectGesture.onTap(it) },
-                        onDoubleTap = { detectGesture.onDoubleTap(it) },
+                        onTap = { currentDetectGesture.onTap(it) },
+                        onDoubleTap = { currentDetectGesture.onDoubleTap(it) },
+                        onLongPress = { currentDetectGesture.onLongPress(it) },
                         gestureStart = {
                             onGestureStart(scope)
                         },
@@ -236,92 +235,192 @@ suspend fun PointerInputScope.detectTransformGestures(
     onDoubleTap: (Offset) -> Unit = {},
     onGesture: (centroid: Offset, pan: Offset, zoom: Float, rotation: Float, event: PointerEvent) -> Boolean,
 ) {
-    var lastReleaseTime = 0L
-    var scope: CoroutineScope? = null
+    detectTransformGestures(
+        panZoomLock = panZoomLock,
+        gestureStart = gestureStart,
+        gestureEnd = gestureEnd,
+        onTap = onTap,
+        onDoubleTap = onDoubleTap,
+        onLongPress = null,
+        onGesture = onGesture,
+    )
+}
+
+/**
+ * 重写事件监听方法（统一处理点击、双击、长按与缩放拖拽手势）
+ */
+suspend fun PointerInputScope.detectTransformGestures(
+    panZoomLock: Boolean = false,
+    gestureStart: () -> Unit = {},
+    gestureEnd: (Boolean) -> Unit = {},
+    onTap: (Offset) -> Unit = {},
+    onDoubleTap: (Offset) -> Unit = {},
+    onLongPress: ((Offset) -> Unit)? = null,
+    onGesture: (centroid: Offset, pan: Offset, zoom: Float, rotation: Float, event: PointerEvent) -> Boolean,
+) = coroutineScope {
+    var pendingTapJob: Job? = null
+    var lastTapUpTime = 0L
+    var lastTapUpPosition: Offset? = null
+
+    fun clearPendingTap() {
+        pendingTapJob?.cancel()
+        pendingTapJob = null
+        lastTapUpTime = 0L
+        lastTapUpPosition = null
+    }
+
     awaitEachGesture {
         var rotation = 0f
         var zoom = 1f
         var pan = Offset.Zero
         var pastTouchSlop = false
         val touchSlop = viewConfiguration.touchSlop
+        val doubleTapTimeout = viewConfiguration.doubleTapTimeoutMillis
+        val doubleTapMinTime = viewConfiguration.doubleTapMinTimeMillis
+        val longPressTimeout = viewConfiguration.longPressTimeoutMillis
+        // 允许双击两次落点有一定偏移（参考 Android doubleTapSlop，取 4 * touchSlop）
+        val doubleTapSlop = touchSlop * 4f
         var lockedToPanZoom = false
 
-        awaitFirstDown(requireUnconsumed = false)
-        val t0 = getMilliseconds()
-        var releasedEvent: PointerEvent? = null
-        var moveCount = 0
+        val firstDown = awaitFirstDown(requireUnconsumed = false)
+        val downTime = firstDown.uptimeMillis
+        val downPosition = firstDown.position
+        val isPotentialSecondTap = pendingTapJob?.isActive == true &&
+            lastTapUpPosition != null &&
+            (downTime - lastTapUpTime) in doubleTapMinTime..doubleTapTimeout &&
+            (downPosition - lastTapUpPosition!!).getDistance() <= doubleTapSlop
+
+        // 任何新的按下都先取消上一次挂起的延迟单击，避免拖拽/缩放/双击中途误触发 onTap
+        pendingTapJob?.cancel()
+        pendingTapJob = null
+        if (!isPotentialSecondTap) {
+            lastTapUpTime = 0L
+            lastTapUpPosition = null
+        }
+
+        var maxPointerCount = 1
+        var anyCanceled = firstDown.isConsumed
+        var movedOutOfBounds = false
+        var longPressTriggered = false
+        var releasedChange: PointerInputChange? = null
+
+        val longPressJob: Job? = if (onLongPress != null && !anyCanceled) {
+            launch {
+                delay(longPressTimeout)
+                if (!pastTouchSlop && !anyCanceled && !movedOutOfBounds && maxPointerCount == 1) {
+                    longPressTriggered = true
+                    clearPendingTap()
+                    onLongPress(downPosition)
+                }
+            }
+        } else null
+
         // 这里开始事件
         gestureStart()
-        do {
-            val event = awaitPointerEvent()
-            if (event.type == PointerEventType.Release) releasedEvent = event
-            if (event.type == PointerEventType.Move) moveCount++
-            val canceled = event.changes.fastAny { it.isConsumed }
-            if (!canceled) {
-                val zoomChange = event.calculateZoom()
-                val rotationChange = event.calculateRotation()
-                val panChange = event.calculatePan()
-
-                if (!pastTouchSlop) {
-                    zoom *= zoomChange
-                    rotation += rotationChange
-                    pan += panChange
-
-                    val centroidSize = event.calculateCentroidSize(useCurrent = false)
-                    val zoomMotion = abs(1 - zoom) * centroidSize
-                    val rotationMotion = abs(rotation * PI.toFloat() * centroidSize / 180f)
-                    val panMotion = pan.getDistance()
-
-                    if (zoomMotion > touchSlop ||
-                        rotationMotion > touchSlop ||
-                        panMotion > touchSlop
-                    ) {
-                        pastTouchSlop = true
-                        lockedToPanZoom = panZoomLock && rotationMotion < touchSlop
+        try {
+            do {
+                val event = awaitPointerEvent()
+                if (event.changes.size > maxPointerCount) {
+                    maxPointerCount = event.changes.size
+                    if (maxPointerCount > 1) {
+                        longPressJob?.cancel()
                     }
                 }
-                if (pastTouchSlop) {
-                    val centroid = event.calculateCentroid(useCurrent = false)
-                    val effectiveRotation = if (lockedToPanZoom) 0f else rotationChange
-                    if (effectiveRotation != 0f ||
-                        zoomChange != 1f ||
-                        panChange != Offset.Zero
-                    ) {
-                        if (!onGesture(
-                                centroid,
-                                panChange,
-                                zoomChange,
-                                effectiveRotation,
-                                event
-                            )
-                        ) break
+                val canceled = event.changes.fastAny { it.isConsumed }
+                if (canceled) {
+                    anyCanceled = true
+                    longPressJob?.cancel()
+                }
+                if (!pastTouchSlop && event.changes.fastAny { it.isOutOfBounds(size, extendedTouchPadding) }) {
+                    movedOutOfBounds = true
+                    longPressJob?.cancel()
+                }
+                if (event.type == PointerEventType.Release && event.changes.isNotEmpty()) {
+                    releasedChange = event.changes.firstOrNull { it.id == firstDown.id } ?: event.changes.first()
+                }
+                if (longPressTriggered) {
+                    event.changes.forEach { it.consume() }
+                }
+                if (!canceled && !longPressTriggered) {
+                    val zoomChange = event.calculateZoom()
+                    val rotationChange = event.calculateRotation()
+                    val panChange = event.calculatePan()
+
+                    if (!pastTouchSlop) {
+                        zoom *= zoomChange
+                        rotation += rotationChange
+                        pan += panChange
+
+                        val centroidSize = event.calculateCentroidSize(useCurrent = false)
+                        val zoomMotion = abs(1 - zoom) * centroidSize
+                        val rotationMotion = abs(rotation * PI.toFloat() * centroidSize / 180f)
+                        val panMotion = pan.getDistance()
+                        val pointerDrift = event.changes.firstOrNull { it.id == firstDown.id }
+                            ?.let { (it.position - downPosition).getDistance() } ?: 0f
+
+                        if (zoomMotion > touchSlop ||
+                            rotationMotion > touchSlop ||
+                            panMotion > touchSlop ||
+                            pointerDrift > touchSlop
+                        ) {
+                            pastTouchSlop = true
+                            longPressJob?.cancel()
+                            lockedToPanZoom = panZoomLock && rotationMotion < touchSlop
+                        }
+                    }
+                    if (pastTouchSlop) {
+                        val centroid = event.calculateCentroid(useCurrent = false)
+                        val effectiveRotation = if (lockedToPanZoom) 0f else rotationChange
+                        if (effectiveRotation != 0f ||
+                            zoomChange != 1f ||
+                            panChange != Offset.Zero
+                        ) {
+                            if (!onGesture(
+                                    centroid,
+                                    panChange,
+                                    zoomChange,
+                                    effectiveRotation,
+                                    event
+                                )
+                            ) break
+                        }
                     }
                 }
-            }
-        } while (!canceled && event.changes.fastAny { it.pressed })
+            } while ((longPressTriggered || !canceled) && event.changes.fastAny { it.pressed })
+        } finally {
+            longPressJob?.cancel()
+        }
 
-        var t1 = getMilliseconds()
-        val dt = t1 - t0
-        val dlt = t1 - lastReleaseTime
+        val isValidTap = !pastTouchSlop &&
+            !anyCanceled &&
+            !movedOutOfBounds &&
+            !longPressTriggered &&
+            maxPointerCount == 1 &&
+            releasedChange != null
 
-        if (moveCount == 0) releasedEvent?.let { e ->
-            if (e.changes.isEmpty()) return@let
-            val offset = e.changes.first().position
-            if (dlt < 272) {
-                t1 = 0L
-                scope?.cancel()
-                onDoubleTap(offset)
-            } else if (dt < 200) {
-                scope = MainScope()
-                scope.launch(Dispatchers.Main) {
-                    delay(272)
-                    onTap(offset)
+        if (isValidTap) {
+            val upChange = releasedChange!!
+            val upPosition = upChange.position
+            val upTime = upChange.uptimeMillis
+            if (isPotentialSecondTap) {
+                clearPendingTap()
+                onDoubleTap(upPosition)
+            } else {
+                lastTapUpTime = upTime
+                lastTapUpPosition = upPosition
+                pendingTapJob = launch {
+                    delay(doubleTapTimeout)
+                    lastTapUpTime = 0L
+                    lastTapUpPosition = null
+                    pendingTapJob = null
+                    onTap(upPosition)
                 }
             }
-            lastReleaseTime = t1
+        } else {
+            clearPendingTap()
         }
 
         // 这里是事件结束
-        gestureEnd(moveCount != 0)
+        gestureEnd(pastTouchSlop)
     }
 }
